@@ -308,6 +308,7 @@ function initCfg(st) {
     domestic: st.defaults.domestic, foreign: st.defaults.foreign,
     backend: '', fakeip_range: st.defaults.fakeip_range, mixed_port: st.defaults.mixed_port, subscription_url: '', nodes: '',
   };
+  S.clearNft = true;
   // after a reset the network step starts from the network of the installation before it
   const cur = st.reconfigure && st.current ? st.current : st.reset ? st.reset.previous : null;
   if (cur) {
@@ -372,6 +373,14 @@ function viewEnv() {
     h += `<div class="check">${badge('bad', I.bad)}<div class="grow">53 端口被占用<div class="s">${what}${(o.addrs || []).length ? ' · ' + esc(o.addrs.join(', ')) : ''}</div></div>${btn}</div>`;
   });
   h += '</div>';
+  if (st.nft.length) {
+    const opt = (v, name) => `<label class="if${S.clearNft === v ? ' sel' : ''}">
+      <input type="radio" name="clear_nft" value="${v ? 1 : ''}" data-bind="clear_nft" ${S.clearNft === v ? 'checked' : ''}>
+      <span class="tk">${S.clearNft === v ? I.ok : ''}</span><span class="grow">${name}</span></label>`;
+    h += `<div class="sec"><div class="lbl">已有 nft 表 <span class="mono">${esc(st.nft.join('、'))}</span></div><div class="ifs">` +
+      opt(true, '备份后清空') + opt(false, '保留') + '</div></div>';
+    if (!S.clearNft) h += `<div class="alert">${I.warn}<div class="grow"><div>保留的规则可能拦截或抢走 atom 的流量</div>${st.nft_service ? `<div><span class="mono">${esc(st.nft_service)}</span> 停止或重载时会清掉 atom 的规则</div>` : ''}</div></div>`;
+  }
   if (S.freeErr) h += `<div class="alert bad">${I.warn}<div class="grow">${esc(S.freeErr)}</div></div>`;
   const r = st.reset;
   if (r && r.phase === 'ready') {
@@ -473,6 +482,7 @@ function viewConfirm() {
   } else {
     h += tile('回包', c.reply_via ? `经主路由 <span class="mono">${esc(c.router)}</span>` : '直接发给客户端', '', true);
   }
+  if (S.state.nft.length) h += tile('已有 nft 表', S.clearNft ? `备份后清空 ${S.state.nft.length} 个` : '保留', S.clearNft && S.state.nft_service ? `取消 <span class="mono">${esc(S.state.nft_service)}</span> 开机加载` : '', true);
   if (S.state.has_data) {
     h += tile('设置', '沿用已有数据', '', true);
   } else {
@@ -660,7 +670,7 @@ async function install() {
     render();
     return;
   }
-  try { await api('POST', '/api/install', S.cfg); } catch (e) {
+  try { await api('POST', '/api/install', { ...S.cfg, clear_nft: S.clearNft ? S.state.nft : [] }); } catch (e) {
     if (e.data && e.data.errors) { e.data.errors.forEach(x => S.errors[x.field] = x.msg); S.step = 1; render(); return; }
     alert(e.message); return;
   }
@@ -760,7 +770,7 @@ document.addEventListener('input', ev => bind(ev.target));
 document.addEventListener('change', ev => {
   bind(ev.target);
   const f = ev.target.dataset && ev.target.dataset.bind;
-  if (['topology', 'backend', 'lan_one', 'lan_multi', 'wan', 'reply_via', 'panel_login_off'].includes(f)) {
+  if (['topology', 'backend', 'lan_one', 'lan_multi', 'wan', 'reply_via', 'panel_login_off', 'clear_nft'].includes(f)) {
     render();
     const again = document.querySelector(`[data-bind="${f}"][value="${CSS.escape(ev.target.value)}"]`) || document.querySelector(`[data-bind="${f}"]`);
     if (again) again.focus();
@@ -776,6 +786,7 @@ function bind(t) {
   else if (f === 'lan_multi') { c.lan = [...document.querySelectorAll('[data-bind=lan_multi]:checked')].map(x => x.value); if (c.lan.includes(c.wan)) c.wan = ''; }
   else if (f === 'wan') { c.wan = t.value; c.lan = c.lan.filter(x => x !== c.wan); }
   else if (f === 'panel_login_off') c.panel_login_off = t.checked;
+  else if (f === 'clear_nft') S.clearNft = !!t.value;
   else if (f === 'reply_via') { c.reply_via = t.checked; if (c.reply_via && !c.router) c.router = (S.state.gateways || {})[c.lan[0]] || ''; }
   else if (f === 'topology') {
     c.topology = t.value;

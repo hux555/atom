@@ -170,6 +170,8 @@ type stateResp struct {
 	Addrs         []string                 `json:"addrs"`
 	Port53        []platform.Occupant      `json:"port53"`
 	ScanError     string                   `json:"scan_error,omitempty"`
+	Nft           []string                 `json:"nft"`                   // nft tables that are not atom's ("family name")
+	NftService    string                   `json:"nft_service,omitempty"` // the nftables service, when it loads rules at boot (cleared tables: out of the boot)
 	Defaults      defaults                 `json:"defaults"`
 	InstallerPort int                      `json:"installer_port"`
 	Installed     *struct {
@@ -263,6 +265,16 @@ func (s *Server) State() stateResp {
 	}
 	if r.Port53 == nil {
 		r.Port53 = []platform.Occupant{}
+	}
+	if !s.container() {
+		var err error
+		if r.Nft, err = platform.ForeignNftTables(); err != nil {
+			r.System.Problems = append(r.System.Problems, err.Error())
+		}
+		r.NftService = platform.NftablesService()
+	}
+	if r.Nft == nil {
+		r.Nft = []string{}
 	}
 	if st, err := platform.LoadState(s.ins.Paths); err == nil && st.Complete {
 		r.Installed = &struct {

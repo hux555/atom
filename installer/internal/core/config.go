@@ -33,6 +33,9 @@ type Config struct {
 	Backend string `json:"backend"`
 	// SubscriptionURL is one subscription for the built-in default group; only with mihomo or sing-box-ref1nd.
 	SubscriptionURL string `json:"subscription_url"`
+	// ClearNft: the nft tables the wizard showed ("family name") that are backed up and deleted before the
+	// network step; none are deleted that the user did not see.
+	ClearNft []string `json:"clear_nft"`
 
 	// keepData is set by the server, not the client: the data of an earlier installation is there, and its
 	// settings, rules and nodes win over the DNS and sing-box answers.

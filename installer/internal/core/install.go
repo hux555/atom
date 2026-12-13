@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -167,6 +168,7 @@ func (ins *Installer) RunInstall(cfg Config, j *Job) {
 	j.mu.Unlock()
 	netStarted := false // a refusal before the network step leaves an earlier installation as it is
 	removeNewLogin := false
+	var restoreNft func() error // loads back the nft tables the installation deleted
 	var rc *ReconfigureRun
 	if ins.Reconfigure {
 		var err error
@@ -189,6 +191,12 @@ func (ins *Installer) RunInstall(cfg Config, j *Job) {
 			func() error {
 				if err := ins.CheckRouteTable(cfg); err != nil { // nothing has been changed yet: no teardown for a refusal
 					return err
+				}
+				if !ins.Paths.Container {
+					var err error
+					if restoreNft, err = ins.foreignNft(cfg, j); err != nil {
+						return err
+					}
 				}
 				netStarted = true
 				if ins.Paths.Container {
@@ -254,6 +262,13 @@ func (ins *Installer) RunInstall(cfg Config, j *Job) {
 				}
 			}
 		}
+		if restoreNft != nil {
+			if rerr := restoreNft(); rerr != nil {
+				j.Warn("%v", rerr)
+			} else {
+				j.Logf("已恢复原有 nft 表")
+			}
+		}
 		j.Finish(err, 0)
 		return
 	}
@@ -261,6 +276,46 @@ func (ins *Installer) RunInstall(cfg Config, j *Job) {
 		PruneBackups(ins.Paths.Backup(), 3)
 	}
 	j.Finish(nil, cfg.PanelPort)
+}
+
+// foreignNft deletes the nft tables the wizard was told to (after a backup) and takes the nftables service out
+// of the boot, and warns about the tables kept. It returns what puts both back.
+func (ins *Installer) foreignNft(cfg Config, j *Job) (func() error, error) {
+	var restore func() error
+	if len(cfg.ClearNft) > 0 {
+		backup, r, err := platform.ClearForeignNft(ins.Paths.Backup(), cfg.ClearNft, j)
+		if backup != "" {
+			j.Logf("原有 nft 表已备份到 %s", backup)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if r != nil {
+			j.Logf("已删除 nft 表：%s", strings.Join(cfg.ClearNft, "、"))
+			// the nftables service would load them again at the next boot
+			undo, err := platform.DisableNftablesService(ins.Paths, j)
+			if err != nil {
+				if rerr := r(); rerr != nil {
+					err = fmt.Errorf("%w；%v", err, rerr)
+				}
+				return nil, fmt.Errorf("取消 nftables 服务开机加载：%w", err)
+			}
+			restore = r
+			if undo != nil {
+				j.Logf("已取消 nftables 服务开机加载")
+				restore = func() error { return errors.Join(r(), undo()) }
+			}
+		}
+	}
+	if t, err := platform.ForeignNftTables(); err != nil {
+		j.Warn("%v", err)
+	} else if len(t) > 0 {
+		j.Warn("保留了其他 nft 表（%s），其中的规则可能拦截或抢走 atom 的流量", strings.Join(t, "、"))
+		if svc := platform.NftablesService(); svc != "" {
+			j.Warn("%s 停止或重载时会清掉 atom 的规则", svc)
+		}
+	}
+	return restore, nil
 }
 
 // finalize records that the installation is complete: the data marker first, then the state. A failure here
